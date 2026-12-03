@@ -49,7 +49,81 @@ struct SingleSizeAppIconTests {
         }
     }
 
-    @Test("Dark and tinted variants are skipped, not compiled as the default icon")
+    @Test("Optional single-size appearances have their own pixels for iPhone and iPad")
+    func catalogAppearances() async throws {
+        let master = solidPNG(size: 1024, rgba: (255, 40, 0, 255))
+        let catalog = try makeCatalog(entries: [
+            #"{"size":"1024x1024","filename":"dark.png","appearances":[{"appearance":"luminosity","value":"dark"}]}"#,
+            #"{"size":"1024x1024","filename":"icon.png"}"#,
+            #"{"size":"1024x1024","filename":"tinted.png","appearances":[{"appearance":"luminosity","value":"tinted"}]}"#,
+        ], master: master)
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        let directory = catalog.appendingPathComponent("AppIcon.appiconset")
+        try solidPNG(size: 1024, rgba: (30, 60, 20, 128)).write(to: directory.appendingPathComponent("dark.png"))
+        try solidPNG(size: 1024, rgba: (128, 128, 128, 255)).write(to: directory.appendingPathComponent("tinted.png"))
+
+        let result = try await XCAssetCompiler(deploymentTarget: "18.0").compile(catalog: catalog)
+        let car = CARInspector(result.carData)
+        let names = car.treeEntries("APPEARANCEKEYS").map { (String(decoding: $0.key, as: UTF8.self), u16($0.value, 0)) }
+        #expect(Dictionary(uniqueKeysWithValues: names) == ["UIAppearanceAny": 0, "UIAppearanceDark": 1, "ISAppearanceTintable": 10])
+
+        let bitmaps = car.renditions.filter { $0.key.last == 220 }
+        #expect(bitmaps.count == 6)
+        for idiom: UInt16 in [1, 2] {
+            let device = bitmaps.filter { $0.key[3] == idiom }
+            let filenames = device.map { ($0.key[0], $0.name) }
+            #expect(Dictionary(uniqueKeysWithValues: filenames) == [0: "icon.png", 1: "dark.png", 10: "tinted.png"])
+            let modes = device.map { ($0.key[0], u32($0.body, 4)) }
+            #expect(Dictionary(uniqueKeysWithValues: modes) == [0: 3, 1: 1, 10: 3])
+            #expect(Set(device.map(\.body)).count == 3)
+            #expect(device.allSatisfy { $0.width == 1024 && $0.height == 1024 && $0.key[5] == 1 })
+        }
+        let sizes = car.renditions.filter { $0.key.last == 218 }
+        #expect(sizes.count == 2 && sizes.allSatisfy { $0.key[0] == 0 })
+        let bundle = try #require(result.appIconBundle)
+        #expect(bundle.looseFiles.first { $0.name == "AppIcon1024x1024.png" }?.data == master)
+    }
+
+    @Test("Single-size appearances require exactly one assigned Any master", arguments: [0, 2])
+    func invalidDefaultCount(count: Int) async throws {
+        let any = #"{"size":"1024x1024","filename":"icon.png"}"#
+        let dark = #"{"size":"1024x1024","filename":"dark.png","appearances":[{"appearance":"luminosity","value":"dark"}]}"#
+        let catalog = try makeCatalog(entries: Array(repeating: any, count: count) + [dark], master: Data())
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        await #expect(throws: XCAssetCompilerError.invalidDefaultAppIconCount(asset: "AppIcon", count: count)) {
+            _ = try await XCAssetCompiler(deploymentTarget: "18.0").compile(catalog: catalog)
+        }
+    }
+
+    @Test("The rendered appearance master must match its declared dimensions")
+    func wrongAppearanceSize() async throws {
+        let catalog = try makeCatalog(entries: [
+            #"{"size":"1024x1024","filename":"icon.png"}"#,
+            #"{"size":"1024x1024","filename":"dark.png","appearances":[{"appearance":"luminosity","value":"dark"}]}"#,
+        ], master: solidPNG(size: 1024, rgba: (1, 2, 3, 255)))
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        try solidPNG(size: 8, rgba: (1, 2, 3, 128)).write(to: catalog.appendingPathComponent("AppIcon.appiconset/dark.png"))
+        await #expect(throws: XCAssetCompilerError.appIconSourceSizeMismatch(
+            asset: "AppIcon", filename: "dark.png", expected: "1024x1024", actual: "8x8"
+        )) {
+            _ = try await XCAssetCompiler(deploymentTarget: "18.0").compile(catalog: catalog)
+        }
+    }
+
+    @Test("An empty optional appearance slot is ignored")
+    func emptyAppearanceSlot() async throws {
+        let catalog = try makeCatalog(entries: [
+            #"{"size":"1024x1024","filename":"icon.png"}"#,
+            #"{"size":"1024x1024","appearances":[{"appearance":"luminosity","value":"dark"}]}"#,
+        ], master: solidPNG(size: 1024, rgba: (12, 34, 56, 255)))
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        let result = try await XCAssetCompiler(deploymentTarget: "18.0").compile(catalog: catalog)
+        let car = CARInspector(result.carData)
+        #expect(car.treeEntries("APPEARANCEKEYS").count == 1)
+        #expect(car.renditions.count == 4 && car.renditions.allSatisfy { $0.key[0] == 0 })
+    }
+
+    @Test("Explicit per-size appearance variants are skipped")
     func appearanceVariantsAreSkipped() throws {
         // the variants point at files that do not exist: they must not even be read
         let catalog = try makeCatalog(entries: [

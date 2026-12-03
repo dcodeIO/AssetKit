@@ -19,6 +19,16 @@ enum AppearanceKeys {
     static let any: UInt16 = 0
     static let dark: UInt16 = 1
 
+    static let tinted: UInt16 = 10
+
+    static func id(for appearance: Appearance?) -> UInt16 {
+        switch appearance {
+        case .dark: dark
+        case .tinted: tinted
+        default: any
+        }
+    }
+
     static func entries(used: Set<UInt16>) -> [BOMTree.Entry] {
         var rows: [BOMTree.Entry] = []
         // `UIAppearanceAny` (id=0) is always present in the reference, even
@@ -34,6 +44,12 @@ enum AppearanceKeys {
                 key: Data("UIAppearanceDark".utf8),
                 value: Self.encodeID(dark)
             ))
+        }
+        if used.contains(tinted) {
+            rows.insert(BOMTree.Entry(
+                key: Data("ISAppearanceTintable".utf8),
+                value: Self.encodeID(tinted)
+            ), at: 0)
         }
         return rows
     }

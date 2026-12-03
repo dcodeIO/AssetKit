@@ -47,7 +47,7 @@ struct RenditionKey: Hashable, Sendable {
     }
 
     init(rendition: Rendition, options: OutputOptions = .legacy) {
-        self.appearance = (rendition.appearance?.darkLuminosity == true) ? 1 : 0
+        self.appearance = AppearanceKeys.id(for: rendition.appearance)
         self.localization = 0
         self.scale = rendition.scale?.rawValueByte ?? 0
         self.idiom = rendition.idiom.rawValueByte

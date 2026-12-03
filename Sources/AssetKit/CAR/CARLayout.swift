@@ -39,8 +39,8 @@ struct CARLayout {
         }
 
         var usedAppearances: Set<UInt16> = [AppearanceKeys.any]
-        for rendition in renditions where rendition.appearance?.darkLuminosity == true {
-            usedAppearances.insert(AppearanceKeys.dark)
+        for rendition in renditions {
+            usedAppearances.insert(AppearanceKeys.id(for: rendition.appearance))
         }
         self.usedAppearances = usedAppearances
     }

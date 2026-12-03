@@ -136,14 +136,10 @@ public struct XCAssetCompiler: Sendable {
         if let appIcon = loaded.appIcon {
             let plist = try AppIconPlistEmitter.emit(appIcon)
             var catalogFiles = plist.iconFiles
-            let isSingleSize = appIcon.contents.images.contains { $0.isSingleSizeMaster }
+            let isSingleSize = appIcon.contents.images.contains { $0.isSingleSizeMaster && ($0.appearances ?? []).isEmpty }
             if options.contains(.singleSizeMaster), isSingleSize,
                let master = plist.iconFiles.first(where: { $0.idiom == .marketing }) {
-                catalogFiles = [Idiom.iphone, .ipad].map { idiom in
-                    var file = master
-                    file.idiom = idiom
-                    return file
-                }
+                catalogFiles = try AppIconPlistEmitter.catalogMasters(for: appIcon, defaultFile: master)
             }
             renditions.append(contentsOf: try ImageRenderer.appIconRenditions(
                 for: appIcon,

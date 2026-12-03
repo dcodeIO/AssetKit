@@ -7,6 +7,8 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case scaleFileMissing(asset: String, scale: String)
     case invalidColorComponent(String)
     case unsupportedGamut(String)
+    case invalidDefaultAppIconCount(asset: String, count: Int)
+    case duplicateAppIconAppearance(asset: String, appearance: String)
     case multipleAppIconSets([String])
     case appIconSizeMissing(asset: String, size: String)
     case appIconSourceSizeMismatch(asset: String, filename: String, expected: String, actual: String)
@@ -34,6 +36,10 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "Invalid color component: '\(s)'"
         case .unsupportedGamut(let g):
             return "Unsupported display-gamut: '\(g)' (expected sRGB or display-P3)"
+        case .invalidDefaultAppIconCount(let asset, let count):
+            return "Single-size AppIcon '\(asset)' needs exactly one assigned Any master; found \(count)"
+        case .duplicateAppIconAppearance(let asset, let appearance):
+            return "AppIcon '\(asset)' defines more than one '\(appearance)' master"
         case .multipleAppIconSets(let names):
             return "Catalog has more than one .appiconset: \(names.joined(separator: ", "))"
         case .appIconSizeMissing(let asset, let size):

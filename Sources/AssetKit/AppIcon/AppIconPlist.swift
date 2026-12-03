@@ -13,6 +13,7 @@ struct IconFile: Sendable, Hashable {
     /// Name of the file the pixels came from, or the name actool would give a generated one.
     var sourceName: String
     var data: Data
+    var appearance: Appearance?
     var outputName: String
 }
 
@@ -91,15 +92,23 @@ enum AppIconPlistEmitter {
     /// The icons to emit: one per `Contents.json` entry, or, for the single-size
     /// format, the sizes generated from the 1024x1024 master.
     private static func iconEntries(for appIcon: LoadedAppIcon) throws -> [Entry] {
+        let masters = appIcon.contents.images.filter { $0.isSingleSizeMaster }
+        if !masters.isEmpty {
+            let defaults = masters.filter { ($0.appearances ?? []).isEmpty && !($0.filename ?? "").isEmpty }
+            guard defaults.count == 1 else {
+                throw XCAssetCompilerError.invalidDefaultAppIconCount(asset: appIcon.name, count: defaults.count)
+            }
+        }
         var entries: [Entry] = []
         for image in appIcon.contents.images {
             if let platform = image.platform, platform != "ios" {
                 throw XCAssetCompilerError.unsupportedAppIconPlatform(asset: appIcon.name, platform: platform)
             }
-            // Dark and tinted variants (iOS 18) are not compiled yet; the default icon is used for every appearance.
+            // Only Any supplies the loose PNGs and Info.plist entries.
             if !(image.appearances ?? []).isEmpty { continue }
 
             guard let filename = image.filename, !filename.isEmpty else {
+                if image.isSingleSizeMaster { continue } // Unassigned slot
                 throw XCAssetCompilerError.appIconSizeMissing(asset: appIcon.name, size: image.size)
             }
             let src = appIcon.directory.appendingPathComponent(filename)
@@ -133,7 +142,7 @@ enum AppIconPlistEmitter {
         (.ipad, 83.5, 2),
     ]
 
-    private static func expandMaster(_ data: Data, filename: String, appIcon: LoadedAppIcon) throws -> [Entry] {
+    private static func decodeMaster(_ data: Data, filename: String, appIcon: LoadedAppIcon) throws -> PNGResizer.Decoded {
         let master = try PNGResizer.decode(data)
         guard master.width == 1024, master.height == 1024 else {
             throw XCAssetCompilerError.appIconSourceSizeMismatch(
@@ -143,6 +152,42 @@ enum AppIconPlistEmitter {
                 actual: "\(master.width)x\(master.height)"
             )
         }
+        return master
+    }
+
+    /// The catalog stores one full-size bitmap per appearance and device family.
+    /// Optional empty slots from Xcode have no filename.
+    static func catalogMasters(for appIcon: LoadedAppIcon, defaultFile: IconFile) throws -> [IconFile] {
+        var masters = [defaultFile]
+        for image in appIcon.contents.images where image.isSingleSizeMaster {
+            guard let traits = image.appearances, traits.count == 1,
+                  let appearance = traits.first, appearance == .dark || appearance == .tinted,
+                  let filename = image.filename, !filename.isEmpty else { continue }
+            guard !masters.contains(where: { $0.appearance == appearance }) else {
+                throw XCAssetCompilerError.duplicateAppIconAppearance(asset: appIcon.name, appearance: appearance.value)
+            }
+            let source = appIcon.directory.appendingPathComponent(filename)
+            guard FileManager.default.fileExists(atPath: source.path) else {
+                throw XCAssetCompilerError.missingReferencedFile(asset: appIcon.name, filename: filename)
+            }
+            let data = try Data(contentsOf: source)
+            var variant = defaultFile
+            variant.appearance = appearance
+            variant.sourceName = filename
+            variant.data = data
+            masters.append(variant)
+        }
+        return masters.flatMap { master in
+            [Idiom.iphone, .ipad].map { idiom in
+                var file = master
+                file.idiom = idiom
+                return file
+            }
+        }
+    }
+
+    private static func expandMaster(_ data: Data, filename: String, appIcon: LoadedAppIcon) throws -> [Entry] {
+        let master = try decodeMaster(data, filename: filename, appIcon: appIcon)
         var resized: [Int: Data] = [:]
         var out: [Entry] = []
         for size in generatedSizes {

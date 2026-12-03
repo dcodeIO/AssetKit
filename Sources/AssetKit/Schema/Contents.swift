@@ -74,6 +74,7 @@ struct Appearance: Codable, Sendable, Hashable {
         appearance == "luminosity" && value == "dark"
     }
 
+    static let tinted = Appearance(appearance: "luminosity", value: "tinted")
     static let dark = Appearance(appearance: "luminosity", value: "dark")
 }
 
@@ -137,7 +138,7 @@ struct AppIconContents: Codable, Sendable {
         }
 
         /// A single 1024x1024 master that actool expands into every size the
-        /// target needs: universal idiom, no scale (or 1x), no appearance.
+        /// target needs: universal idiom, no scale (or 1x).
         var isSingleSizeMaster: Bool {
             idiom == .universal && (scale ?? .x1) == .x1 && pointSize.map { $0 == (1024, 1024) } == true
         }

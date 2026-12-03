@@ -88,7 +88,7 @@ enum ImageRenderer {
                 assetName: appIcon.name,
                 idiom: file.idiom,
                 scale: scale,
-                appearance: nil,
+                appearance: file.appearance,
                 gamut: .sRGB,
                 filename: filename,
                 kind: .appIcon
@@ -96,6 +96,12 @@ enum ImageRenderer {
             var renditions = try PNGSource.renditions(bytes: bytes, context: ctx)
             for i in renditions.indices {
                 if case .bitmap(var body) = renditions[i].body {
+                    if file.appearance != nil && (body.width != 1024 || body.height != 1024) {
+                        throw XCAssetCompilerError.appIconSourceSizeMismatch(
+                            asset: appIcon.name, filename: filename, expected: "1024x1024",
+                            actual: "\(body.width)x\(body.height)"
+                        )
+                    }
                     body.iconIndex = iconIndex(idiom: file.idiom, pointSize: file.pointSize)
                     body.iconPoints = file.pointSize
                     renditions[i].body = .bitmap(body)
